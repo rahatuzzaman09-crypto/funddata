@@ -1,0 +1,494 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Group Fund Manager</title>
+<style>
+  :root{
+    --accent:#0b63d6;
+    --muted:#666;
+    --bg:#f7f9fc;
+    --card:#fff;
+    --danger:#d33;
+    --ok:#198754;
+  }
+  body{
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial;
+    margin:0;
+    background:var(--bg);
+    color:#111;
+    line-height:1.3;
+    padding:16px;
+  }
+  .container{max-width:1200px;margin:0 auto;}
+  header{
+    display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;
+  }
+  h1{font-size:1.1rem;margin:0;}
+  .controls{display:flex;gap:8px;align-items:center;flex-wrap:wrap;}
+  button, input[type="button"], input[type="file"]{
+    background:var(--accent);color:#fff;border:0;padding:8px 10px;border-radius:6px;cursor:pointer;
+    box-shadow:0 1px 0 rgba(0,0,0,0.05);
+  }
+  button.ghost{background:transparent;color:var(--accent);border:1px solid rgba(11,99,214,0.12);}
+  .card{background:var(--card);padding:12px;border-radius:10px;box-shadow:0 6px 20px rgba(2,6,23,0.06);}
+  .toolbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;}
+  .role-badge{font-size:0.85rem;padding:6px 8px;border-radius:999px;background:#eef5ff;color:var(--accent);}
+  .table-wrap{overflow:auto;margin-top:12px;}
+  table{border-collapse:collapse;width:100%;min-width:900px;}
+  th,td{padding:8px 10px;border:1px solid #e6eef6;text-align:left;vertical-align:middle;}
+  th.sticky{position:sticky;left:0;background:#fff;z-index:3;}
+  td.namecol{min-width:180px;position:sticky;left:0;background:#fff;z-index:2;}
+  .muted{color:var(--muted);font-size:0.9rem;}
+  .month-col{min-width:120px;text-align:center;}
+  .status-cell{min-width:110px;}
+  .flash-due{animation:flash-red 1.2s infinite both;background:linear-gradient(90deg, rgba(255,230,230,0.6), rgba(255,245,245,0.6));}
+  .flash-paid{animation:flash-green 1.2s infinite both;background:linear-gradient(90deg, rgba(230,255,236,0.6), rgba(245,255,250,0.6));}
+  @keyframes flash-red{0%{box-shadow:0 0 0 rgba(211,50,50,0.15)}50%{box-shadow:0 0 12px rgba(211,50,50,0.25)}100%{box-shadow:0 0 0 rgba(211,50,50,0.15)}}
+  @keyframes flash-green{0%{box-shadow:0 0 0 rgba(25,135,84,0.15)}50%{box-shadow:0 0 12px rgba(25,135,84,0.22)}100%{box-shadow:0 0 0 rgba(25,135,84,0.15)}}
+  td.actions{white-space:nowrap;}
+  .small{font-size:0.9rem;padding:6px 8px;}
+  .input-inline{border:1px solid #dbeafc;padding:6px;border-radius:6px;}
+  .hidden{display:none;}
+  .img-thumb{max-width:110px;max-height:80px;border-radius:6px;border:1px solid #e6eef6;}
+  .center{text-align:center;}
+  .flex{display:flex;gap:8px;align-items:center;}
+  .col{display:flex;flex-direction:column;gap:8px;}
+  .modal-backdrop{position:fixed;inset:0;background:rgba(8,12,20,0.45);display:flex;align-items:center;justify-content:center;z-index:50;padding:16px;}
+  .modal{background:#fff;padding:16px;border-radius:10px;max-width:720px;width:100%;box-shadow:0 18px 60px rgba(2,6,23,0.3);}
+  .modal h2{margin:0 0 8px 0;}
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;}
+  @media (max-width:720px){ .grid{grid-template-columns:1fr;} table{min-width:760px;} .controls{flex-direction:column;align-items:stretch;} }
+  footer{margin-top:12px;color:var(--muted);font-size:0.9rem;}
+  .danger{background:#fff0f0;color:var(--danger);border:1px solid rgba(211,50,50,0.12);}
+</style>
+</head>
+<body>
+<div class="container">
+  <header>
+    <h1>Group Fund — Manager</h1>
+    <div class="controls">
+      <div class="role-badge" id="roleBadge">Role: Viewer</div>
+      <div style="display:flex;gap:6px;">
+        <button id="btnLogin">Admin Login</button>
+        <button id="btnLogout" class="ghost hidden">Logout</button>
+      </div>
+    </div>
+  </header>
+
+  <section class="card">
+    <div class="toolbar" style="justify-content:space-between;">
+      <div class="col" style="gap:6px;">
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+          <button id="btnAddContributor" class="hidden">Add Contributor</button>
+          <button id="btnRemoveContributor" class="hidden">Remove Last Contributor</button>
+          <button id="btnAddMonth" class="hidden">Add Month</button>
+          <button id="btnResetData" class="danger hidden">Reset All Data</button>
+        </div>
+        <div class="muted">Start month: <span id="startMonthLabel">Oct 2025</span></div>
+      </div>
+
+      <div style="display:flex;gap:8px;align-items:center;">
+        <div class="muted">Saved locally in browser. Admin-only changes require login.</div>
+      </div>
+    </div>
+
+    <div class="table-wrap" style="margin-top:12px;">
+      <table id="fundTable" aria-label="Fund table">
+        <thead>
+          <tr>
+            <th class="sticky">Name</th>
+            <th>Contributor (Fixed)</th>
+            <th>Status</th>
+            <!-- months inserted here -->
+            <th class="center">Memo</th>
+          </tr>
+        </thead>
+        <tbody id="tableBody">
+          <!-- rows generated by JS -->
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <footer>
+    Tip: Admin login is client-side. To migrate to server, replace localStorage calls with API endpoints.
+  </footer>
+</div>
+
+<!-- Modals -->
+<div id="modalRoot" class="hidden"></div>
+
+<script>
+/*
+  Fund Manager — Single-file front-end
+  - Data stored in localStorage under key "fundData_v1"
+  - Simple client-side admin gate with configurable password
+*/
+
+/* ---------- CONFIG ---------- */
+const CONFIG = {
+  adminPassword: "admin123", // change locally if desired
+  initialStartMonth: { year: 2025, month: 10 }, // October 2025 (month: 1-12)
+  initialContributors: 23,
+  storageKey: "fundData_v1"
+};
+
+/* ---------- Utilities ---------- */
+function el(tag, props = {}, ...kids){
+  const node = document.createElement(tag);
+  for(const k in props){
+    if(k === "class") node.className = props[k];
+    else if(k === "html") node.innerHTML = props[k];
+    else node.setAttribute(k, props[k]);
+  }
+  for(const kid of kids) if(kid!=null) node.appendChild(typeof kid === "string" ? document.createTextNode(kid) : kid);
+  return node;
+}
+function fmtMonthYear(m){
+  const mNames = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+  return mNames[m.month-1] + " " + m.year;
+}
+function nextMonth(m){
+  let month = m.month + 1, year = m.year;
+  if(month > 12){ month = 1; year += 1; }
+  return {year, month};
+}
+
+/* ---------- Data model ---------- */
+let state = {
+  startMonth: CONFIG.initialStartMonth, // {year, month}
+  months: [], // array of {year,month} starting from startMonth
+  contributors: [] // array of {name,amount, memos: [base64String?], status: {"YYYY-MM": "due"| "paid" | ""}}
+};
+
+function defaultContributor(index){
+  return {
+    id: "c" + Date.now() + "_" + index,
+    name: "Contributor " + (index+1),
+    amount: 0,
+    memos: [], // array of base64 image strings
+    status: {} // key "YYYY-MM" => "due" | "paid" | ""
+  };
+}
+
+/* ---------- Persistence ---------- */
+function saveState(){
+  try{
+    localStorage.setItem(CONFIG.storageKey, JSON.stringify(state));
+  }catch(e){
+    alert("Failed to save data. localStorage may be full.");
+  }
+}
+function loadState(){
+  const raw = localStorage.getItem(CONFIG.storageKey);
+  if(raw){
+    try{
+      const parsed = JSON.parse(raw);
+      // Basic validation
+      if(parsed && parsed.startMonth && Array.isArray(parsed.months) && Array.isArray(parsed.contributors)){
+        state = parsed;
+        return;
+      }
+    }catch(e){}
+  }
+  // initialize
+  state.startMonth = CONFIG.initialStartMonth;
+  // create initial months - starting with only the first month
+  state.months = [ {...CONFIG.initialStartMonth} ];
+  // create contributors
+  state.contributors = [];
+  for(let i=0;i<CONFIG.initialContributors;i++) state.contributors.push(defaultContributor(i));
+  saveState();
+}
+
+/* ---------- Rendering ---------- */
+const tableBody = document.getElementById("tableBody");
+const fundTable = document.getElementById("fundTable");
+const roleBadge = document.getElementById("roleBadge");
+const btnLogin = document.getElementById("btnLogin");
+const btnLogout = document.getElementById("btnLogout");
+const btnAddContributor = document.getElementById("btnAddContributor");
+const btnRemoveContributor = document.getElementById("btnRemoveContributor");
+const btnAddMonth = document.getElementById("btnAddMonth");
+const btnResetData = document.getElementById("btnResetData");
+const modalRoot = document.getElementById("modalRoot");
+const startMonthLabel = document.getElementById("startMonthLabel");
+
+let isAdmin = false;
+
+function renderTableHead(){
+  // remove existing month headers (except fixed ones)
+  const theadRow = fundTable.tHead.rows[0];
+  // clear from index 3 (0:Name,1:Contributor,2:Status) to before the last Memo column
+  while(theadRow.cells.length > 4) theadRow.deleteCell(3);
+  // insert current months
+  state.months.forEach(m=>{
+    const th = el("th", {class:"month-col"}, fmtMonthYear(m));
+    theadRow.insertBefore(th, theadRow.cells[3]);
+  });
+}
+
+function renderTableBody(){
+  tableBody.innerHTML = "";
+  state.contributors.forEach((c, rowIndex) => {
+    const tr = el("tr");
+    // Name (editable if admin)
+    const tdName = el("td", {class:"namecol"});
+    if(isAdmin){
+      const input = el("input", {class:"input-inline", value:c.name});
+      input.addEventListener("change", e=>{
+        c.name = e.target.value.trim() || c.name;
+        saveState(); renderTableBody();
+      });
+      tdName.appendChild(input);
+      const br = el("div", {class:"muted small"}, "ID:" + c.id);
+      tdName.appendChild(br);
+    }else{
+      tdName.textContent = c.name;
+    }
+    tr.appendChild(tdName);
+
+    // Contributor (amount)
+    const tdAmt = el("td");
+    if(isAdmin){
+      const input = el("input", {class:"input-inline", value:c.amount, type:"number", min:"0"});
+      input.addEventListener("change", e=>{
+        c.amount = Number(e.target.value) || 0; saveState();
+      });
+      tdAmt.appendChild(input);
+    }else{
+      tdAmt.textContent = c.amount ? c.amount : "-";
+    }
+    tr.appendChild(tdAmt);
+
+    // Status column (quick aggregate)
+    const tdStatus = el("td", {class:"status-cell"});
+    const dueCount = state.months.reduce((acc,m)=>{
+      const key = monthKey(m); return c.status[key] === "due" ? acc+1 : acc;
+    },0);
+    const paidCount = state.months.reduce((acc,m)=>{
+      const key = monthKey(m); return c.status[key] === "paid" ? acc+1 : acc;
+    },0);
+    tdStatus.innerHTML = `<div class="muted small">Due: ${dueCount}</div><div class="muted small">Paid: ${paidCount}</div>`;
+    tr.appendChild(tdStatus);
+
+    // For each month column
+    state.months.forEach((m, mi) => {
+      const key = monthKey(m);
+      const td = el("td", {class:"month-col center"});
+      const status = c.status[key] || "";
+      const btnDue = el("button", {class:"small", type:"button"}, "Due");
+      const btnPaid = el("button", {class:"small", type:"button"}, "Contributed");
+      const btnClear = el("button", {class:"small ghost", type:"button"}, "Clear");
+      // styling based on current status only for the cell text area
+      const span = el("div");
+      span.style.minHeight = "26px";
+      span.style.display = "flex";
+      span.style.flexDirection = "column";
+      span.style.justifyContent = "center";
+      span.style.alignItems = "center";
+      if(status === "due"){ span.className = "flash-due"; span.textContent = "Due"; }
+      else if(status === "paid"){ span.className = "flash-paid"; span.textContent = "Contributed"; }
+      else span.textContent = "";
+
+      td.appendChild(span);
+      if(isAdmin){
+        const controlRow = el("div", {class:"flex"});
+        btnDue.addEventListener("click", ()=>{
+          c.status[key] = "due"; saveState(); renderTableBody();
+        });
+        btnPaid.addEventListener("click", ()=>{
+          c.status[key] = "paid"; saveState(); renderTableBody();
+        });
+        btnClear.addEventListener("click", ()=>{
+          delete c.status[key]; saveState(); renderTableBody();
+        });
+        controlRow.appendChild(btnDue); controlRow.appendChild(btnPaid); controlRow.appendChild(btnClear);
+        td.appendChild(controlRow);
+      }
+      tr.appendChild(td);
+    });
+
+    // Memo column (allow uploading images per contributor)
+    const tdMemo = el("td", {class:"center"});
+    // show thumbnails
+    const memoWrap = el("div", {class:"col"});
+    if(c.memos && c.memos.length){
+      c.memos.forEach((b64, idx)=>{
+        const img = el("img", {class:"img-thumb", src:b64});
+        img.addEventListener("click", ()=>openImageModal(b64));
+        memoWrap.appendChild(img);
+      });
+    }else{
+      memoWrap.appendChild(el("div", {class:"muted small"}, "No memo"));
+    }
+    tdMemo.appendChild(memoWrap);
+
+    if(isAdmin){
+      const fileIn = el("input", {type:"file", accept:"image/*"});
+      fileIn.addEventListener("change", async (e)=>{
+        const f = e.target.files[0];
+        if(!f) return;
+        const b64 = await fileToBase64(f);
+        c.memos.push(b64);
+        saveState(); renderTableBody();
+      });
+      const btnRemoveMemo = el("button", {class:"ghost small"}, "Remove All");
+      btnRemoveMemo.addEventListener("click", ()=>{
+        if(confirm("Remove all memos for " + c.name + "?")){
+          c.memos = []; saveState(); renderTableBody();
+        }
+      });
+      tdMemo.appendChild(el("div", {class:"flex"}, fileIn, btnRemoveMemo));
+    }
+    tr.appendChild(tdMemo);
+
+    tableBody.appendChild(tr);
+  });
+
+  // ensure we have exactly 23 contributor rows (but admin can add/remove)
+  // no hard enforcement — we allow admin to manage
+  startMonthLabel.textContent = fmtMonthYear(state.startMonth);
+  renderTableHead();
+}
+
+/* ---------- Helpers ---------- */
+function monthKey(m){ // return YYYY-MM
+  const mm = String(m.month).padStart(2,"0");
+  return `${m.year}-${mm}`;
+}
+function fileToBase64(file){
+  return new Promise((resolve,reject)=>{
+    const r = new FileReader();
+    r.onload = ()=>resolve(r.result);
+    r.onerror = reject;
+    r.readAsDataURL(file);
+  });
+}
+function openImageModal(b64){
+  showModal(`<img src="${b64}" style="max-width:100%;height:auto;border-radius:8px;" />`);
+}
+
+/* ---------- Modals ---------- */
+function showModal(htmlContent, onClose){
+  modalRoot.innerHTML = "";
+  modalRoot.classList.remove("hidden");
+  const backdrop = el("div", {class:"modal-backdrop"});
+  const modal = el("div", {class:"modal"});
+  modal.innerHTML = htmlContent;
+  const closeBtn = el("div", {style:"margin-top:12px;display:flex;justify-content:flex-end;"});
+  const btn = el("button", {}, "Close");
+  btn.addEventListener("click", ()=>{ modalRoot.classList.add("hidden"); modalRoot.innerHTML=""; if(onClose) onClose(); });
+  closeBtn.appendChild(btn);
+  modal.appendChild(closeBtn);
+  backdrop.appendChild(modal);
+  modalRoot.appendChild(backdrop);
+}
+
+/* ---------- Admin actions ---------- */
+function setAdminMode(val){
+  isAdmin = !!val;
+  roleBadge.textContent = "Role: " + (isAdmin ? "Admin" : "Viewer");
+  btnLogin.classList.toggle("hidden", isAdmin);
+  btnLogout.classList.toggle("hidden", !isAdmin);
+  // toggle admin-only buttons
+  document.querySelectorAll(".hidden").forEach(n=>{}); // noop
+  [btnAddContributor, btnRemoveContributor, btnAddMonth, btnResetData].forEach(b=>{
+    if(isAdmin) b.classList.remove("hidden"); else b.classList.add("hidden");
+  });
+  renderTableBody();
+}
+
+/* ---------- Button wiring ---------- */
+btnLogin.addEventListener("click", ()=>{
+  showModal(`
+    <h2>Admin Login</h2>
+    <div style="margin-top:8px;">
+      <label>Password</label><br/>
+      <input id="adminPass" type="password" style="width:100%;padding:8px;border:1px solid #ddd;border-radius:6px;" />
+    </div>
+    <div style="display:flex;gap:8px;margin-top:12px;justify-content:flex-end;">
+      <button id="modalLoginBtn">Login</button>
+    </div>
+  `, null);
+  document.getElementById("modalRoot").querySelector("#modalRoot"); // noop
+  const modal = modalRoot.querySelector(".modal");
+  modal.querySelector("#modalLoginBtn").addEventListener("click", ()=>{
+    const pass = modal.querySelector("#adminPass").value;
+    if(pass === CONFIG.adminPassword){
+      setAdminMode(true);
+      modalRoot.classList.add("hidden"); modalRoot.innerHTML = "";
+    }else{
+      alert("Incorrect password.");
+    }
+  });
+});
+
+btnLogout.addEventListener("click", ()=>{ if(confirm("Log out admin?")){ setAdminMode(false); } });
+
+btnAddContributor.addEventListener("click", ()=>{
+  const idx = state.contributors.length;
+  const c = defaultContributor(idx);
+  state.contributors.push(c);
+  saveState(); renderTableBody();
+});
+
+btnRemoveContributor.addEventListener("click", ()=>{
+  if(state.contributors.length === 0) return;
+  if(confirm("Remove last contributor? This cannot be undone (except via Reset).")){
+    state.contributors.pop();
+    saveState(); renderTableBody();
+  }
+});
+
+btnAddMonth.addEventListener("click", ()=>{
+  // choose next month after current last month
+  const last = state.months[state.months.length - 1];
+  const nm = nextMonth(last);
+  state.months.push(nm);
+  // optionally prompt to mark all as due by default
+  if(confirm("Mark new month " + fmtMonthYear(nm) + " as Due for everyone?")){
+    const key = monthKey(nm);
+    state.contributors.forEach(c=>{
+      c.status[key] = "due";
+    });
+  }
+  saveState(); renderTableBody(); renderTableHead();
+});
+
+btnResetData.addEventListener("click", ()=>{
+  if(!confirm("Reset all data to initial state? This will erase all memos and statuses stored locally.")) return;
+  localStorage.removeItem(CONFIG.storageKey);
+  loadState(); renderTableBody(); renderTableHead();
+});
+
+/* ---------- Initialization ---------- */
+loadState();
+renderTableHead();
+renderTableBody();
+
+/* ---------- Expose quick export/import for admin ---------- */
+window.exportData = function(){
+  return JSON.stringify(state, null, 2);
+};
+window.importData = function(jsonStr){
+  try{
+    const parsed = JSON.parse(jsonStr);
+    if(parsed && parsed.startMonth && parsed.months && parsed.contributors){
+      state = parsed; saveState(); renderTableHead(); renderTableBody();
+      alert("Imported.");
+    }else alert("Invalid data format.");
+  }catch(e){ alert("Invalid JSON."); }
+};
+
+/* ---------- Small improvements ---------- */
+/* Add a keyboard shortcut for admin login (Ctrl+L) for convenience (show login modal) */
+document.addEventListener("keydown", (e)=>{
+  if(e.ctrlKey && e.key.toLowerCase() === "l"){ btnLogin.click(); }
+});
+
+</script>
+</body>
+</html>
